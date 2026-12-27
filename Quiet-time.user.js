@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Quiet time · messages and Stories
 // @namespace    local.quiet-time
-// @version      1.1.1
+// @version      1.1.2
 // @description  One refillable time balance for Messenger, Instagram Direct and Stories. Closes the timed tab at zero.
 // @match        https://*.facebook.com/*
 // @match        https://*.messenger.com/*
@@ -83,9 +83,12 @@
         text-align: center; background: Canvas; color: CanvasText;
       }
       h1 { font-size: 24px; }
+      h1.clock { font-size: min(72px, 18vw); }
+      time:not([hidden]) { display: block; font-size: min(56px, 12vw); }
       #badge { position: absolute; top: 0; left: 50%; transform: translateX(-50%); font-size: 14px; }
     `);
     const gate=node('section',shadow), box=node('div',gate), title=node('h1',box), desc=node('p',box);
+    const availableAt=node('time',box);
     const links=node('p',box);
     const messenger=node('a',links,'Messenger'); messenger.href='https://www.facebook.com/messages/';
     const direct=node('a',links,'Instagram Direct'); direct.href='https://www.instagram.com/direct/inbox/';
@@ -162,6 +165,8 @@
       links.hidden=!stop;
       desc.hidden=stop;
       if(stop||pass){
+        availableAt.hidden=true;
+        title.classList.remove('clock');
         enter.hidden=true;
         title.textContent='Feed blocked';
         screen(stop);return;
@@ -181,14 +186,17 @@
       }
       const ready=left>=MIN || (left>=1000 && (pausedHere || (limit-s.spent<MIN && s.free>=limit-s.spent)));
       enter.hidden=!ready;
-      const at=new Date(Math.ceil(unlockTime(s)/60000)*60000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+      availableAt.hidden=ready;
+      title.classList.toggle('clock',ready);
       if(ready){
         const seconds=Math.floor(left/1000);
         title.textContent=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
         desc.textContent='This tab closes at zero.';
       }else{
         title.textContent=limit-s.spent<MIN?'Done for today':'Time is refilling';
-        desc.textContent='Available again at '+at+'.';
+        desc.textContent='Available again at';
+        availableAt.textContent=new Date(Math.ceil(unlockTime(s)/MIN)*MIN)
+          .toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
       }
       screen(true);
       if(expired)closeTab();
