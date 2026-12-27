@@ -1,0 +1,15 @@
+html, html.dark { color-scheme: dark; }
+body {
+  background: Canvas;
+  color: CanvasText;
+  font: 16px system-ui, sans-serif;
+  text-align: center;
+  justify-content: safe center;
+}
+header > div > :not(#url), #url > :not(#domain),
+#switch, #rate, body > div[flex], #message:empty { display: none !important; }
+header > div, footer, footer > div { display: block; }
+header h1 { font-size: 24px; }
+#url, #domain, #options, footer form input[type=password],
+footer #duration, footer #unlock { all: revert; }
+footer form { justify-content: center; flex-wrap: wrap; }
