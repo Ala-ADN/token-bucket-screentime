@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Quiet time · messages and Stories
 // @namespace    local.quiet-time
-// @version      1.1.0
+// @version      1.1.1
 // @description  One refillable time balance for Messenger, Instagram Direct and Stories. Closes the timed tab at zero.
 // @match        https://*.facebook.com/*
 // @match        https://*.messenger.com/*
@@ -77,26 +77,22 @@
       const n=document.createElement(tag); n.textContent=label; parent.append(n); return n;
     };
     node('style',shadow,`
-      *{box-sizing:border-box} [hidden]{display:none!important}
-      section,button{color-scheme:dark;font:16px/1.5 system-ui,sans-serif;color:#f2f2f3}
-      section{height:100%;display:grid;place-items:center;background:#101113;pointer-events:auto;overflow:auto;text-align:center}
-      div{width:min(100vw,30rem);padding:1.25rem}
-      h1{font-size:clamp(1.6rem,5vw,2.3rem);font-weight:500;line-height:1.15;letter-spacing:-.035em;margin:0}
-      h1.clock{font-size:clamp(3rem,12vw,5rem);font-weight:400;font-variant-numeric:tabular-nums;letter-spacing:-.05em}
-      p{margin:.65rem 0 1.6rem;color:#c4c6cb;white-space:pre-line}
-      button,a{pointer-events:auto;cursor:pointer}
-      button{border:0;border-radius:4px;padding:.5rem 1.25rem;background:#f2f2f3;color:#101113;font-weight:500}
-      a,#leave{color:#c4c6cb;text-decoration:underline;text-underline-offset:4px;padding:.5rem;background:none;font-weight:400}
-      #leave{display:block;margin:.65rem auto 0;font-size:.9rem}
-      :focus-visible{outline:2px solid #eee;outline-offset:4px}
-      #badge{position:absolute;top:5px;left:50%;transform:translateX(-50%);font-size:13px;font-weight:400;padding:4px 10px;background:#17181b;color:#f2f2f3;white-space:nowrap;font-variant-numeric:tabular-nums}
-      #badge.last{color:#ffe0a6}
+      section, button { color-scheme: dark; font: 16px system-ui, sans-serif; pointer-events: auto; }
+      section:not([hidden]) {
+        height: 100%; overflow: auto; display: grid; place-items: center;
+        text-align: center; background: Canvas; color: CanvasText;
+      }
+      h1 { font-size: 24px; }
+      #badge { position: absolute; top: 0; left: 50%; transform: translateX(-50%); font-size: 14px; }
     `);
     const gate=node('section',shadow), box=node('div',gate), title=node('h1',box), desc=node('p',box);
+    const links=node('p',box);
+    const messenger=node('a',links,'Messenger'); messenger.href='https://www.facebook.com/messages/';
+    const direct=node('a',links,'Instagram Direct'); direct.href='https://www.instagram.com/direct/inbox/';
+    links.append(' ');
+    const stories=node('a',links,'Stories'); stories.href='https://www.instagram.com/';
     const enter=node('button',box,'Start');
-    const messenger=node('a',box,'Messenger'); messenger.href='https://www.facebook.com/messages/';
-    const direct=node('a',box,'Instagram Direct'); direct.href='https://www.instagram.com/direct/inbox/';
-    const stories=node('a',box,'Stories'); stories.href='https://www.instagram.com/';
+    box.append(' ');
     const leave=node('button',box,'Close tab'); leave.id='leave';
     function closeTab(){
       // Violentmonkey grants window.close for the calling tab only.
@@ -163,11 +159,11 @@
       const stop=mode==='stop', pass=mode==='pass';
       messenger.hidden=!stop||!location.hostname.endsWith('facebook.com');
       direct.hidden=stories.hidden=!stop||!location.hostname.endsWith('instagram.com');
-      title.className='';
+      links.hidden=!stop;
+      desc.hidden=stop;
       if(stop||pass){
         enter.hidden=true;
         title.textContent='Feed blocked';
-        desc.textContent='Still available';
         screen(stop);return;
       }
       if(!latest || midnight(latest.at)!==midnight(now))store(read(now));
@@ -181,7 +177,6 @@
       if(running){
         since=now;
         badge.textContent=(left<=MIN?'Tab closes in '+Math.ceil(left/1000)+'s':Math.ceil(left/MIN)+' min')+'  ·  Pause';
-        badge.className=left<=MIN?'last':'';
         screen(false);return;
       }
       const ready=left>=MIN || (left>=1000 && (pausedHere || (limit-s.spent<MIN && s.free>=limit-s.spent)));
@@ -189,9 +184,8 @@
       const at=new Date(Math.ceil(unlockTime(s)/60000)*60000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
       if(ready){
         const seconds=Math.floor(left/1000);
-        title.className='clock';
         title.textContent=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
-        desc.textContent='Time left. This tab closes at zero.';
+        desc.textContent='This tab closes at zero.';
       }else{
         title.textContent=limit-s.spent<MIN?'Done for today':'Time is refilling';
         desc.textContent='Available again at '+at+'.';

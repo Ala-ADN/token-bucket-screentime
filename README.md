@@ -37,39 +37,21 @@ Use **Code → Download ZIP** on GitHub and extract it, or open each file below.
 Save a copy of any existing custom CSS. Paste the following into **Blocked Page → Custom CSS** and click **Save Options**.
 
 ```css
-/* Block Site by Ray · Blocked Page > Custom CSS */
-html, html.dark {
-  color-scheme: dark;
-  --bg: #101113;
-  --fg: #f2f2f3;
-  --input-bg: #222428;
-  --input-fg: #e7e7e9;
-  --a-fg: #c4c6cb;
-}
+html, html.dark { color-scheme: dark; }
 body {
-  background: var(--bg);
-  font: 16px/1.5 system-ui, sans-serif;
-  height: auto;
-  min-height: 100%;
+  background: Canvas;
+  color: CanvasText;
+  font: 16px system-ui, sans-serif;
   text-align: center;
+  justify-content: safe center;
 }
-header {margin-top:auto; padding:2rem 1rem 0}
-header h1, header > div > :not(#url), #url > :not(#domain),
-#switch, #rate, body > div[flex] {display:none !important}
-header > div {display:block}
-#url {display:inline; color:var(--fg); overflow-wrap:anywhere}
-#domain {font-size:clamp(1.6rem,5vw,2.3rem); font-weight:500; letter-spacing:-.035em}
-#message {
-  margin:.6rem auto auto; padding:0 1rem 2rem; max-width:36rem;
-  white-space:pre-line; overflow-wrap:anywhere; color:var(--a-fg);
-}
-#message:empty::before {content:"Blocked. Press Ctrl + W to close this tab."}
-footer {display:flex; flex-wrap:wrap; justify-content:center; gap:1rem; padding:1.25rem}
-footer form[flex] {flex:0 1 auto; justify-content:center; flex-wrap:wrap}
-footer > div {display:flex; align-items:center}
-footer input, footer select {font:14px system-ui; border-radius:4px}
-footer a {font-size:14px; text-decoration:underline; text-underline-offset:3px}
-footer :focus-visible {outline:2px solid #eee; outline-offset:3px}
+header > div > :not(#url), #url > :not(#domain),
+#switch, #rate, body > div[flex], #message:empty { display: none !important; }
+header > div, footer, footer > div { display: block; }
+header h1 { font-size: 24px; }
+#url, #domain, #options, footer form input[type=password],
+footer #duration, footer #unlock { all: revert; }
+footer form { justify-content: center; flex-wrap: wrap; }
 ```
 
 </details>
