@@ -1,13 +1,9 @@
 # Token Bucket Screentime
 
-Hide feeds, Reels and Shorts in Firefox. Messenger, Instagram Direct and Stories share a timer. YouTube search and regular videos stay untimed.
+One userscript for Tampermonkey or Violentmonkey. It hides social feeds and Reels, replaces YouTube Home and Shorts with search, and keeps regular videos and playlists untimed.
 
-Start with 5 minutes. Earn 1 minute per 20 minutes away, up to 12 saved and 45 spent per day. **The timed tab closes at zero.**
+[Install Quiet time](https://raw.githubusercontent.com/Ala-ADN/token-bucket-screentime/main/Quiet-time.user.js) or paste [the script](./Quiet-time.user.js) into your userscript manager. Save and reload your tabs.
 
-## Setup
+Messenger, Instagram Direct and Stories share 5 starting minutes. Earn 1 minute per 20 minutes away, up to 12 saved and 45 spent per day. **The timed tab closes at zero.** Edit `plan` to adjust.
 
-1. **Block Site by Ray** — Import [Block-Site.txt](./Block-Site.txt) under **Import Rules (TXT File)** and save. For dark mode, paste [Block-Site.css](./Block-Site.css) into **Blocked Page → Custom CSS**.
-2. **uBlock Origin** — Paste [uBlock-filters.txt](./uBlock-filters.txt) into **My filters** and click **Apply changes**.
-3. **Violentmonkey** — Create a script, paste [Quiet-time.user.js](./Quiet-time.user.js), save and reload your tabs.
-
-Edit `plan` near the top of the script to change the limits.
+Upgrading? Replace the old script, remove this project’s four Block Site rules and delete the **Quiet feeds** section in uBlock Origin. Keep your ad filters.

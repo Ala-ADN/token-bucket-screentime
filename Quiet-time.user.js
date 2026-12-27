@@ -1,11 +1,15 @@
 // ==UserScript==
 // @name         Quiet time · messages and Stories
 // @namespace    local.quiet-time
-// @version      1.1.2
-// @description  One refillable time balance for Messenger, Instagram Direct and Stories. Closes the timed tab at zero.
+// @version      2.0.0
+// @description  Time Messenger, Instagram Direct and Stories. Block social feeds and keep YouTube search and videos untimed.
 // @match        https://*.facebook.com/*
 // @match        https://*.messenger.com/*
 // @match        https://*.instagram.com/*
+// @match        https://*.fb.watch/*
+// @match        https://youtube.com/*
+// @match        https://www.youtube.com/*
+// @match        https://m.youtube.com/*
 // @run-at       document-start
 // @inject-into  content
 // @noframes
@@ -42,6 +46,11 @@
   }
   function route(host,path) {
     const h = host.toLowerCase(), p = path.toLowerCase();
+    if (/^(www\.|m\.)?youtube\.com$/.test(h)) {
+      const discovery=p==='/' || /^\/(shorts|feed\/(trending|explore))(\/|$)/.test(p);
+      return discovery ? 'search' : 'pass';
+    }
+    if (/(^|\.)fb\.watch$/.test(h)) return 'stop';
     if (/^\/(accounts|login(\.php)?|logout(\.php)?|checkpoint|challenge|auth|recover|two_step_verification|two_factor|security|privacy|settings|help|dialog|oauth|device|consent|policies|legal|confirmemail\.php|reg|signup|password|identify|hacked)(\/|$)/.test(p)) return 'pass';
     if (/(^|\.)messenger\.com$/.test(h)) return 'meter';
     if (/^(www\.|m\.)?instagram\.com$/.test(h)) {
@@ -58,17 +67,75 @@
     const wait = limit-s.spent < MIN ? Infinity : Math.max(0, MIN-s.free)*60/plan.perHour;
     return Math.min(tomorrow.getTime(),s.at+Math.ceil(wait));
   }
+  // CSS also applies to content inserted after the initial page load.
+  const youtubeCSS = `
+    ytd-browse[page-subtype="home"], ytd-reel-shelf-renderer, ytm-reel-shelf-renderer,
+    ytd-rich-shelf-renderer[is-shorts], ytm-shorts-lockup-view-model,
+    ytm-shorts-lockup-view-model-v2, yt-shorts-lockup-view-model,
+    ytd-watch-flexy #related, ytm-watch-next-secondary-results-renderer,
+    .ytp-ce-element, .ytp-endscreen-content,
+    a[href^="/shorts/"], a[href="/shorts"],
+    ytd-guide-entry-renderer:has(a[href^="/shorts"]),
+    ytd-mini-guide-entry-renderer:has(a[href^="/shorts"]),
+    ytd-video-renderer:has(a[href^="/shorts/"]),
+    ytd-rich-item-renderer:has(a[href^="/shorts/"]),
+    ytm-video-with-context-renderer:has(a[href^="/shorts/"]) { display:none!important }
+  `;
+  const instagramCSS = `
+    html[data-quiet-tray] main article,
+    html[data-quiet-tray] [role=main] article,
+    html[data-quiet-tray] [role=article],
+    html[data-quiet-tray] [role=feed],
+    html[data-quiet-tray] main a:is([href*="/p/"],[href*="/reel/"]),
+    html[data-quiet-tray] main [role=listitem]:has(a:is([href*="/p/"],[href*="/reel/"])),
+    a:is([href="/reels/"],[href="/reels"],[href="/explore/"],[href="/explore"]) { display:none!important }
+  `;
+  const facebookCSS = `
+    :is([role=navigation],[role=banner]) a:is([href="/"],[href^="/watch"],[href^="/marketplace"],
+      [href^="/groups"],[href^="/gaming"],[href^="/reel"]) { display:none!important }
+  `;
+
+  // Single-page apps can change routes without reloading the userscript.
+  function watchPath(refresh) {
+    let path=location.pathname;
+    const check=()=>{
+      if(path===location.pathname) return;
+      path=location.pathname;
+      refresh();
+    };
+    window.addEventListener('popstate',check);
+    window.addEventListener('pageshow',check);
+    window.navigation?.addEventListener('currententrychange',check);
+    document.addEventListener('yt-navigate-finish',check);
+    setInterval(check,300);
+  }
+
+  // Adopt the sheet directly where supported, even on pages restricting inline styles.
+  function addStyles(target,css){
+    if ('adoptedStyleSheets' in target) {
+      try {
+        const sheet=new CSSStyleSheet();
+        sheet.replaceSync(css);
+        target.adoptedStyleSheets=[...target.adoptedStyleSheets,sheet];
+        return;
+      } catch { /* Some userscript sandboxes do not share the page's CSSStyleSheet realm. */ }
+    }
+    const style=document.createElement('style');
+    style.textContent=css;
+    (target===document ? document.documentElement : target).append(style);
+  }
+
   // No page content, account identifiers, URLs or message text are stored.
   function init() {
     const root=document.documentElement;
-    const style=document.createElement('style');
-    style.textContent=`
+    const youtube=/^(www\.|m\.)?youtube\.com$/.test(location.hostname);
+    const instagram=/^(www\.|m\.)?instagram\.com$/.test(location.hostname);
+    const facebook=/(^|\.)facebook\.com$/.test(location.hostname);
+    const pageCSS=`
       html[data-quiet-gate] body {visibility:hidden!important;pointer-events:none!important}
       html[data-quiet-gate] {overflow:hidden!important}
-      html[data-quiet-tray] main article,html[data-quiet-tray] [role=article],
-      html[data-quiet-tray] [role=feed] {display:none!important}
-    `;
-    root.append(style);
+    ` + (youtube ? youtubeCSS : instagram ? instagramCSS : facebook ? facebookCSS : '');
+    addStyles(document, pageCSS);
     const host=document.createElement('div');
     host.style.cssText='all:initial!important;display:block!important;position:fixed!important;inset:0!important;z-index:2147483647!important;pointer-events:none!important';
     const shadow=host.attachShadow({mode:'closed'});
@@ -76,8 +143,8 @@
     const node=(tag,parent,label='')=>{
       const n=document.createElement(tag); n.textContent=label; parent.append(n); return n;
     };
-    node('style',shadow,`
-      section, button { color-scheme: dark; font: 16px system-ui, sans-serif; pointer-events: auto; }
+    addStyles(shadow,`
+      section, button, input { color-scheme: dark; font: 16px system-ui, sans-serif; pointer-events: auto; }
       section:not([hidden]) {
         height: 100%; overflow: auto; display: grid; place-items: center;
         text-align: center; background: Canvas; color: CanvasText;
@@ -87,7 +154,61 @@
       time:not([hidden]) { display: block; font-size: min(56px, 12vw); }
       #badge { position: absolute; top: 0; left: 50%; transform: translateX(-50%); font-size: 14px; }
     `);
-    const gate=node('section',shadow), box=node('div',gate), title=node('h1',box), desc=node('p',box);
+    const gate=node('section',shadow), box=node('div',gate);
+    root.append(host);
+
+    // Keep keyboard focus out of the page while the stop screen is up.
+    let madeInert=null;
+    function guard(block){
+      if(block && document.body && !document.body.hasAttribute('inert')){
+        madeInert=document.body;
+        madeInert.setAttribute('inert','');
+      }
+      if(!block && madeInert){madeInert.removeAttribute('inert'); madeInert=null;}
+    }
+    function pauseMedia(media){
+      if(!media.srcObject && !media.paused) media.pause();
+    }
+    // A blocked page can start playing video after the overlay is already visible.
+    document.addEventListener('play',event=>{
+      const media=event.target;
+      if(!(media instanceof HTMLMediaElement)) return;
+      const page=route(location.hostname,location.pathname);
+      if(page==='stop'||page==='search'||(page==='tray'&&media.closest('article,[role=article],[role=feed]'))||
+          (instagram&&location.pathname.startsWith('/stories/')&&root.hasAttribute('data-quiet-gate'))){
+        pauseMedia(media);
+      }
+    },true);
+    document.addEventListener('DOMContentLoaded',()=>guard(root.hasAttribute('data-quiet-gate')),{once:true});
+
+    // YouTube never reads, writes or subscribes to the shared clock.
+    if(youtube){
+      const form=node('form',box);
+      form.action=location.origin+'/results';
+      form.method='get';
+      const query=node('input',form);
+      query.type='search';
+      query.name='search_query';
+      query.required=true;
+      query.placeholder='Search YouTube';
+      query.setAttribute('aria-label','Search YouTube');
+      form.append(' ');
+      node('button',form,'Search').type='submit';
+      function updateYouTube(){
+        const blocked=route(location.hostname,location.pathname)==='search';
+        gate.hidden=!blocked;
+        root.toggleAttribute('data-quiet-gate',blocked);
+        guard(blocked);
+        if(blocked){
+          for(const media of document.querySelectorAll('video,audio')) pauseMedia(media);
+          query.focus({preventScroll:true});
+        }
+      }
+      updateYouTube();
+      watchPath(updateYouTube);
+      return;
+    }
+    const title=node('h1',box), desc=node('p',box);
     const availableAt=node('time',box);
     const links=node('p',box);
     const messenger=node('a',links,'Messenger'); messenger.href='https://www.facebook.com/messages/';
@@ -98,21 +219,11 @@
     box.append(' ');
     const leave=node('button',box,'Close tab'); leave.id='leave';
     function closeTab(){
-      // Violentmonkey grants window.close for the calling tab only.
+      // The userscript manager grants window.close for the calling tab only.
       try {window.close();} catch { /* The page stays covered if closing is denied. */ }
     }
     leave.onclick=closeTab;
     const badge=node('button',shadow); badge.id='badge'; badge.title='Pause and save the remaining time';
-    root.append(host);
-    // Keep keyboard focus out of the page while the stop screen is up.
-    let madeInert=null;
-    function guard(block){
-      if(block && document.body && !document.body.hasAttribute('inert')){
-        madeInert=document.body;
-        madeInert.setAttribute('inert','');
-      }
-      if(!block && madeInert){madeInert.removeAttribute('inert'); madeInert=null;}
-    }
     let mode='', running=false, since=null, resumeUntil=0, pausedHere=false, priorFocus=null;
     let latest=GM_getValue(KEY,null);
     const read=now=>calculate(latest,now);
@@ -140,7 +251,7 @@
       }else if(priorFocus?.isConnected) priorFocus.focus({preventScroll:true});
     }
     function silenceStories(){
-      if(!location.hostname.endsWith('instagram.com'))return;
+      if(!instagram)return;
       const selector=mode==='tray' ? 'article video,[role=article] video,[role=feed] video' :
         !running && (mode==='stop'||location.pathname.startsWith('/stories/')) ? 'video' : '';
       if(selector) for(const v of document.querySelectorAll(selector)) if(!v.srcObject&&!v.paused)v.pause();
@@ -160,8 +271,8 @@
       }
       silenceStories();
       const stop=mode==='stop', pass=mode==='pass';
-      messenger.hidden=!stop||!location.hostname.endsWith('facebook.com');
-      direct.hidden=stories.hidden=!stop||!location.hostname.endsWith('instagram.com');
+      messenger.hidden=!stop||instagram;
+      direct.hidden=stories.hidden=!stop||!instagram;
       links.hidden=!stop;
       desc.hidden=stop;
       if(stop||pass){
@@ -207,7 +318,8 @@
       if(remote&&value&&(!latest||value.at>=latest.at)) latest=value;
     });
     const refresh=()=>render();
-    for(const ev of ['focus','blur','pageshow','popstate','hashchange'])window.addEventListener(ev,refresh);
+    watchPath(refresh);
+    for(const ev of ['focus','blur','pageshow','hashchange'])window.addEventListener(ev,refresh);
     document.addEventListener('visibilitychange',refresh);
     window.addEventListener('pagehide',()=>{settle(Date.now());running=false;resumeUntil=0;});
     render();

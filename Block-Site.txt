@@ -1,9 +1,0 @@
-# Firefox Block Site by Ray | Options > Import Rules (TXT File) > Save Options
-# Additive. Use in normal block mode. No schedule needed.
-# Facebook home, feeds and discovery. Other Facebook pages are covered by the companion script.
-R:^https?://(www\.|m\.|mbasic\.|web\.|touch\.|mobile\.|free\.|basic\.|[a-z]{2}-[a-z]{2}\.)?facebook\.com/([?#].*|((index|home|profile|photo|story|permalink|video)\.php|watch|marketplace|reels?|stories|groups|events|explore|gaming|feeds?|friends|notifications|pages|search|videos?|photos?|share|memories|bookmarks|saved|live)([/?#].*)?)?$
-R:^https?://([a-z0-9-]+\.)*fb\.watch/.*$
-# Instagram. Keep the home URL available for the Stories tray only.
-R:^https?://(www\.|m\.)?instagram\.com/([^/?#]+/)?(reels?|explore|tv|p|feed|suggested|clips)([/?#].*)?$
-# YouTube. Keep home for the search field. Keep search results and long-form watch pages.
-R:^https?://(www\.|m\.)?youtube\.com/(shorts|feed/(trending|explore))([/?#].*)?$
