@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Quiet time · messages and Stories
 // @namespace    local.quiet-time
-// @version      2.0.0
-// @description  Time Messenger, Instagram Direct and Stories. Block social feeds and keep YouTube search and videos untimed.
+// @version      2.1.0
+// @description  Time messages, Stories, profiles, posts and individual Reels. Block feeds and keep YouTube search and videos untimed.
 // @match        https://*.facebook.com/*
 // @match        https://*.messenger.com/*
 // @match        https://*.instagram.com/*
@@ -44,7 +44,29 @@
     const debit = Math.max(0, Math.min(use,free,limit-spent));
     return {at:now,free:Math.max(0,free-debit),spent:spent+debit};
   }
-  function route(host,path) {
+  // A username can look like a top-level route. Keep feed and discovery routes reserved.
+  const igReserved=new Set(('about accounts ads api blog challenge channels clips create developer developers '+
+    'direct directory discover download explore feed feeds following foryou hashtags home live login music '+
+    'notifications p popular press reel reels saved search share stories suggested suggestions tags trending tv web').split(' '));
+  const fbReserved=new Set(('ads bookmarks business community discover events explore favorites feed feeds '+
+    'friends fundraisers games gaming groups home latest live marketplace media memories menu messages '+
+    'news newsfeed notifications pages people permalink photo photos posts profile public reel reels saved '+
+    'search share shorts stories story suggested trending video videos watch web').split(' '));
+  const igHost=/^(www\.|m\.)?instagram\.com$/i;
+  const fbHost=/^(www\.|m\.|mbasic\.|web\.|touch\.|mobile\.|free\.|basic\.|[a-z]{2}-[a-z]{2}\.)?facebook\.com$/i;
+  function reelId(host,path) {
+    // Preserve case in Instagram shortcodes. Bare Reels tabs never identify a video.
+    if(igHost.test(host)){
+      const m=path.match(/^\/(?:[\w.]+\/)?reels?\/([\w-]+)\/?$/i);
+      if(m && !/^(audio|create|explore|feed|following|liked|saved|trending|videos)$/i.test(m[1])) return m[1];
+    }
+    if(fbHost.test(host)){
+      return path.match(/^\/reels?\/(\d+)\/?$/i)?.[1] ||
+             path.match(/^\/share\/r\/([\w-]+)\/?$/i)?.[1] || null;
+    }
+    return null;
+  }
+  function route(host,path,search='') {
     const h = host.toLowerCase(), p = path.toLowerCase();
     if (/^(www\.|m\.)?youtube\.com$/.test(h)) {
       const discovery=p==='/' || /^\/(shorts|feed\/(trending|explore))(\/|$)/.test(p);
@@ -53,12 +75,25 @@
     if (/(^|\.)fb\.watch$/.test(h)) return 'stop';
     if (/^\/(accounts|login(\.php)?|logout(\.php)?|checkpoint|challenge|auth|recover|two_step_verification|two_factor|security|privacy|settings|help|dialog|oauth|device|consent|policies|legal|confirmemail\.php|reg|signup|password|identify|hacked)(\/|$)/.test(p)) return 'pass';
     if (/(^|\.)messenger\.com$/.test(h)) return 'meter';
-    if (/^(www\.|m\.)?instagram\.com$/.test(h)) {
+    if (reelId(h,path)) return 'reel';
+    const name=p.match(/^\/([\w.]+)\/?$/)?.[1];
+    if (igHost.test(h)) {
       if (p==='/') return 'tray';
-      return /^\/(direct|stories)(\/|$)/.test(p) ? 'meter' : 'stop';
+      if (/^\/(direct|stories)(\/|$)/.test(p)) return 'meter';
+      if (/^\/(?:[\w.]+\/)?(?:p|tv)\/[\w-]+\/?$/.test(p)) return 'meter';
+      if (/^\/_u\/[\w.]+\/?$/.test(p)) return 'meter';
+      return name && name.length<=30 && !igReserved.has(name) ? 'meter' : 'stop';
     }
-    if (/^(www\.|m\.|mbasic\.|web\.|touch\.|mobile\.|free\.|basic\.|[a-z]{2}-[a-z]{2}\.)?facebook\.com$/.test(h)) {
-      return /^\/(messages|messenger|calls)(\/|$)/.test(p) ? 'meter' : 'stop';
+    if (fbHost.test(h)) {
+      if (/^\/(messages|messenger|calls)(\/|$)/.test(p)) return 'meter';
+      const params=new URLSearchParams(search);
+      if (p==='/profile.php' && /^\d+$/.test(params.get('id'))) return 'meter';
+      if (/^\/(?:story|permalink)\.php$/.test(p) && params.get('story_fbid')) return 'meter';
+      if (/^\/photo(?:\.php|\/)?$/.test(p) && params.get('fbid')) return 'meter';
+      if (/^\/(?:[\w.]+\/posts|groups\/[\w.-]+\/(?:posts|permalink)|share\/p)\/[\w-]+\/?$/.test(p)) return 'meter';
+      if (/^\/people\/[^/]+\/\d+\/?$/.test(p)) return 'meter';
+      if (/^\/[\w.]+\/photos\/(?:[\w.]+\/)?\d+\/?$/.test(p)) return 'meter';
+      return name && !name.endsWith('.php') && !fbReserved.has(name) ? 'meter' : 'stop';
     }
     return 'pass';
   }
@@ -90,6 +125,15 @@
     html[data-quiet-tray] main [role=listitem]:has(a:is([href*="/p/"],[href*="/reel/"])),
     a:is([href="/reels/"],[href="/reels"],[href="/explore/"],[href="/explore"]) { display:none!important }
   `;
+  const reelCSS = `
+    html[data-quiet-reel], html[data-quiet-reel] body {
+      overflow:hidden!important; overscroll-behavior:none!important; touch-action:pinch-zoom!important
+    }
+    html[data-quiet-reel] :is([aria-label="Next reel" i],[aria-label="Previous reel" i],
+      [aria-label="Next video" i],[aria-label="Previous video" i]),
+    html[data-quiet-reel] :is(button,[role=button]):has(svg:is([aria-label="Next" i],[aria-label="Previous" i]))
+      { display:none!important }
+  `;
   const facebookCSS = `
     :is([role=navigation],[role=banner]) a:is([href="/"],[href^="/watch"],[href^="/marketplace"],
       [href^="/groups"],[href^="/gaming"],[href^="/reel"]) { display:none!important }
@@ -97,10 +141,11 @@
 
   // Single-page apps can change routes without reloading the userscript.
   function watchPath(refresh) {
-    let path=location.pathname;
+    let path=location.pathname+location.search;
     const check=()=>{
-      if(path===location.pathname) return;
-      path=location.pathname;
+      const current=location.pathname+location.search;
+      if(path===current) return;
+      path=current;
       refresh();
     };
     window.addEventListener('popstate',check);
@@ -129,12 +174,12 @@
   function init() {
     const root=document.documentElement;
     const youtube=/^(www\.|m\.)?youtube\.com$/.test(location.hostname);
-    const instagram=/^(www\.|m\.)?instagram\.com$/.test(location.hostname);
-    const facebook=/(^|\.)facebook\.com$/.test(location.hostname);
+    const instagram=igHost.test(location.hostname);
+    const facebook=fbHost.test(location.hostname);
     const pageCSS=`
       html[data-quiet-gate] body {visibility:hidden!important;pointer-events:none!important}
       html[data-quiet-gate] {overflow:hidden!important}
-    ` + (youtube ? youtubeCSS : instagram ? instagramCSS : facebook ? facebookCSS : '');
+    ` + (youtube ? youtubeCSS : instagram ? instagramCSS+reelCSS : facebook ? facebookCSS+reelCSS : '');
     addStyles(document, pageCSS);
     const host=document.createElement('div');
     host.style.cssText='all:initial!important;display:block!important;position:fixed!important;inset:0!important;z-index:2147483647!important;pointer-events:none!important';
@@ -169,12 +214,27 @@
     function pauseMedia(media){
       if(!media.srcObject && !media.paused) media.pause();
     }
+    const feedLock=Symbol('Reels feed');
+    let lockedReel=null, reelVideo=null;
+    function allowVideo(media) {
+      if(!lockedReel || root.hasAttribute('data-quiet-gate') ||
+         lockedReel!==reelId(location.hostname,location.pathname)) return false;
+      if(reelVideo?.isConnected && media!==reelVideo) return false;
+      const link=media.closest('a[href]');
+      const linkedId=link && reelId(link.hostname,link.pathname);
+      if(linkedId && linkedId!==lockedReel) return false;
+      const rect=media.getBoundingClientRect();
+      if(rect.height && (rect.bottom<=0 || rect.top>=window.innerHeight)) return false;
+      reelVideo=media;
+      return true;
+    }
     // A blocked page can start playing video after the overlay is already visible.
     document.addEventListener('play',event=>{
       const media=event.target;
       if(!(media instanceof HTMLMediaElement)) return;
-      const page=route(location.hostname,location.pathname);
-      if(page==='stop'||page==='search'||(page==='tray'&&media.closest('article,[role=article],[role=feed]'))||
+      const page=route(location.hostname,location.pathname,location.search);
+      if(page==='stop'||page==='search'||(page==='reel'&&!allowVideo(media))||
+          (page==='tray'&&media.closest('article,[role=article],[role=feed]'))||
           (instagram&&location.pathname.startsWith('/stories/')&&root.hasAttribute('data-quiet-gate'))){
         pauseMedia(media);
       }
@@ -195,7 +255,7 @@
       form.append(' ');
       node('button',form,'Search').type='submit';
       function updateYouTube(){
-        const blocked=route(location.hostname,location.pathname)==='search';
+        const blocked=route(location.hostname,location.pathname,location.search)==='search';
         gate.hidden=!blocked;
         root.toggleAttribute('data-quiet-gate',blocked);
         guard(blocked);
@@ -207,6 +267,53 @@
       updateYouTube();
       watchPath(updateYouTube);
       return;
+    }
+    // Only lock navigation inside a Reel. Normal posts, profiles and inboxes remain scrollable.
+    if(instagram || facebook){
+      function stopAdvance(event){
+        if(!reelId(location.hostname,location.pathname)) return;
+        if(event.ctrlKey || event.metaKey || event.altKey) return;
+        if(event.type==='touchmove' && event.touches?.length>1) return;
+        if(event.type==='keydown'){
+          if(event.target.closest?.('input,textarea,select,[contenteditable=true],[role=textbox],[role=slider]')) return;
+          if(!['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','PageUp','PageDown','Home','End','j','k','J','K'].includes(event.key)) return;
+        }
+        if(event.type==='click'){
+          const link=event.target.closest?.('a[href]');
+          const id=link && reelId(link.hostname,link.pathname);
+          const control=event.target.closest?.('button,[role=button]');
+          const label=control?.getAttribute('aria-label') || control?.querySelector('svg[aria-label]')?.getAttribute('aria-label') || '';
+          if(!(id && id!==lockedReel) && !/^(next|previous)( reel| video)?$/i.test(label)) return;
+        }
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+      // Catch same-tab advances before a new document can reset the Reel lock.
+      window.navigation?.addEventListener('navigate',event=>{
+        if(!lockedReel || !event.cancelable || event.navigationType==='traverse') return;
+        const dest=new URL(event.destination.url);
+        const id=reelId(dest.hostname,dest.pathname);
+        if(id && id!==lockedReel) event.preventDefault();
+      });
+      for(const type of ['wheel','touchmove','keydown','click']){
+        window.addEventListener(type,stopAdvance,{capture:true,passive:false});
+      }
+    }
+    function currentMode(){
+      const page=route(location.hostname,location.pathname,location.search);
+      if(page!=='reel'){
+        // The Reels feed sometimes replaces its own URL with the first clip.
+        lockedReel=page==='stop' && /\/reels?\/?$/i.test(location.pathname) ? feedLock : null;
+        reelVideo=null;
+        root.removeAttribute('data-quiet-reel');
+        return page;
+      }
+      const id=reelId(location.hostname,location.pathname);
+      lockedReel??=id;
+      root.toggleAttribute('data-quiet-reel',true);
+      // Fail closed if the site advances on its own. Leaving the viewer resets the lock.
+      if(id!==lockedReel) return 'stop';
+      return 'meter';
     }
     const title=node('h1',box), desc=node('p',box);
     const availableAt=node('time',box);
@@ -245,7 +352,7 @@
       root.toggleAttribute('data-quiet-gate',block);
       if(block){
         for(const v of document.querySelectorAll('video,audio')){
-          if(!v.srcObject && !v.paused && mode!=='meter') v.pause();
+          if(!v.srcObject && !v.paused && (mode!=='meter'||lockedReel)) v.pause();
         }
         if(!enter.hidden) enter.focus({preventScroll:true});
       }else if(priorFocus?.isConnected) priorFocus.focus({preventScroll:true});
@@ -257,7 +364,7 @@
       if(selector) for(const v of document.querySelectorAll(selector)) if(!v.srcObject&&!v.paused)v.pause();
     }
     function render(now=Date.now()){
-      const next=route(location.hostname,location.pathname);
+      const next=currentMode();
       const wasActive=since!==null;
       if(wasActive)settle(now);
       // Never close an idle tab, a fresh visit, or a page that has left the timed routes.
@@ -270,6 +377,11 @@
         root.toggleAttribute('data-quiet-tray',mode==='tray');
       }
       silenceStories();
+      if(lockedReel && lockedReel!==feedLock){
+        for(const v of document.querySelectorAll('video')){
+          if(!v.paused && (next==='stop'||!running||!allowVideo(v))) pauseMedia(v);
+        }
+      }
       const stop=mode==='stop', pass=mode==='pass';
       messenger.hidden=!stop||instagram;
       direct.hidden=stories.hidden=!stop||!instagram;
@@ -279,7 +391,7 @@
         availableAt.hidden=true;
         title.classList.remove('clock');
         enter.hidden=true;
-        title.textContent='Feed blocked';
+        title.textContent=lockedReel && lockedReel!==feedLock?'One Reel at a time':'Feed blocked';
         screen(stop);return;
       }
       if(!latest || midnight(latest.at)!==midnight(now))store(read(now));
